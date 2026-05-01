@@ -1,0 +1,18 @@
+project_name = "socai"
+environment  = "dev"
+location     = "eastus"
+
+network_watcher_resource_group_name = "NetworkWatcherRG"
+network_watcher_name                = "NetworkWatcher_eastus"
+network_security_group_ids = [
+  "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-network/providers/Microsoft.Network/networkSecurityGroups/nsg-prod",
+]
+
+openai_model_deployment = {
+  name          = "gpt-4o-mini"
+  model_name    = "gpt-4o-mini"
+  model_version = "2024-07-18"
+  capacity      = 10
+}
+
+auto_response_mode = "recommend"
