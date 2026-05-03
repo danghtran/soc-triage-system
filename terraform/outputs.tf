@@ -1,0 +1,94 @@
+output "resource_group_name" {
+  description = "Name of the resource group created for the SOC triage system."
+  value       = azurerm_resource_group.soc.name
+}
+
+output "log_analytics_workspace_id" {
+  description = "Resource ID of the Log Analytics workspace connected to Microsoft Sentinel."
+  value       = azurerm_log_analytics_workspace.soc.id
+}
+
+output "log_analytics_workspace_name" {
+  description = "Name of the Log Analytics workspace connected to Microsoft Sentinel."
+  value       = azurerm_log_analytics_workspace.soc.name
+}
+
+output "sentinel_workspace_onboarding_id" {
+  description = "Resource ID for the Microsoft Sentinel onboarding resource."
+  value       = azurerm_sentinel_log_analytics_workspace_onboarding.soc.id
+}
+
+output "storage_account_name" {
+  description = "Storage account that receives Network Watcher flow log blobs."
+  value       = azurerm_storage_account.flow_logs.name
+}
+
+output "network_watcher_flow_log_ids" {
+  description = "Network Watcher virtual network flow log resource IDs keyed by stable Terraform keys (sample, ext-0, ext-1, ...)."
+  value       = { for key, flow_log in azurerm_network_watcher_flow_log.vnet : key => flow_log.id }
+}
+
+output "network_watcher_id" {
+  description = "Resource ID of the Terraform-managed Network Watcher when create_network_watcher is true; null otherwise."
+  value       = var.create_network_watcher ? azurerm_network_watcher.managed[0].id : null
+}
+
+output "network_watcher_name" {
+  description = "Name of the Network Watcher used for NSG flow logs (managed or existing)."
+  value       = local.flow_log_network_watcher_name
+}
+
+output "network_watcher_resource_group_name" {
+  description = "Resource group containing the Network Watcher used for NSG flow logs."
+  value       = local.flow_log_network_watcher_rg
+}
+
+output "sample_network_security_group_id" {
+  description = "Resource ID of the minimal sample NSG when create_minimal_sample_network is true; null otherwise."
+  value       = var.create_minimal_sample_network ? azurerm_network_security_group.sample[0].id : null
+}
+
+output "sample_virtual_network_id" {
+  description = "Resource ID of the minimal sample VNet when create_minimal_sample_network is true; null otherwise."
+  value       = var.create_minimal_sample_network ? azurerm_virtual_network.sample[0].id : null
+}
+
+output "sample_subnet_id" {
+  description = "Resource ID of the minimal sample subnet when create_minimal_sample_network is true; null otherwise."
+  value       = var.create_minimal_sample_network ? azurerm_subnet.sample[0].id : null
+}
+
+output "function_app_name" {
+  description = "Function App intended to host AI enrichment and automated response handlers."
+  value       = azurerm_linux_function_app.responder.name
+}
+
+output "function_app_default_hostname" {
+  description = "Default hostname for the Function App."
+  value       = azurerm_linux_function_app.responder.default_hostname
+}
+
+output "openai_account_name" {
+  description = "Azure OpenAI account that hosts the triage model deployment."
+  value       = azurerm_cognitive_account.openai.name
+}
+
+output "openai_endpoint" {
+  description = "Azure OpenAI endpoint for AI-assisted triage."
+  value       = azurerm_cognitive_account.openai.endpoint
+}
+
+output "openai_deployment_name" {
+  description = "Name of the Azure OpenAI model deployment for triage processing."
+  value       = azurerm_cognitive_deployment.triage_model.name
+}
+
+output "sentinel_playbook_id" {
+  description = "Resource ID of the optional Terraform-managed Sentinel incident playbook (Logic App workflow)."
+  value       = var.create_sentinel_playbook ? azurerm_logic_app_workflow.sentinel_incident_playbook[0].id : null
+}
+
+output "sentinel_playbook_name" {
+  description = "Name of the optional Terraform-managed Sentinel incident playbook (Logic App workflow)."
+  value       = var.create_sentinel_playbook ? azurerm_logic_app_workflow.sentinel_incident_playbook[0].name : null
+}
