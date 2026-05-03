@@ -240,3 +240,34 @@ variable "sentinel_playbook_name" {
   type        = string
   default     = null
 }
+
+variable "create_traffic_test_vms" {
+  description = "When true (and create_minimal_sample_network is true), provisions two Ubuntu VMs on the sample subnet with public IPs. Cloud-init runs a systemd service that pings the peer in a loop to generate east-west ICMP for VNet flow logs / Traffic Analytics."
+  type        = bool
+  default     = false
+}
+
+variable "traffic_test_vm_size" {
+  description = "VM SKU for the optional traffic-test pair. In capacity-tight regions (e.g. Canada East), B-series and small B2s may return SkuNotAvailable; Standard_D2s_v3 is a reliable fallback. Cheapest where available: Standard_B1ls, Standard_B1s, Standard_B2s."
+  type        = string
+  default     = "Standard_D2s_v3"
+}
+
+variable "traffic_test_vm_admin_username" {
+  description = "Linux admin username for the optional traffic-test VMs."
+  type        = string
+  default     = "azureuser"
+}
+
+variable "traffic_test_vm_ssh_public_key" {
+  description = "SSH public key for the optional traffic-test VMs (required when create_traffic_test_vms is true)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "traffic_test_vm_ssh_source_address_prefixes" {
+  description = "Inbound SSH allowed source CIDRs for the traffic-test NSG rule. Use an empty list (default) to allow SSH from the Internet via source prefix Internet. Azure does not allow '*' in source_address_prefixes; do not pass [\"*\"]."
+  type        = list(string)
+  default     = []
+}

@@ -19,6 +19,7 @@ This repository contains a Terraform starter for an Azure-native SOC triage pipe
 - A scheduled Sentinel analytics rule for high-risk network traffic.
 - Azure OpenAI account and model deployment for alert enrichment.
 - Linux Azure Function App with managed identity for AI-assisted recommendations and optional downstream response webhook posting.
+- Optional **two Linux traffic-test VMs** on the sample subnet (`create_traffic_test_vms`) that ping each other in a loop to generate east–west traffic for VNet flow logs.
 
 ## Architecture
 
@@ -99,26 +100,7 @@ Then wire Microsoft Sentinel to call the responder Function when an **incident i
   - **Option A (query string)**: `...?code=<FUNCTION_KEY>`
   - **Option B (header)**: `x-functions-key: <FUNCTION_KEY>`
 
-**Portal setup (recommended quickest path)**
-
-- **1) Get the Function key**
-  - Azure portal → Function App → Functions → `sentinel_responder` → Function Keys → copy `default`
-- **2) Create a playbook (Logic App)**
-  - Microsoft Sentinel → Automation → Playbooks → Create
-  - Trigger: **Microsoft Sentinel incident** → “When incident is created”
-  - Add action: **HTTP**
-    - Method: `POST`
-    - URI: `https://<function_app_default_hostname>/api/sentinel-responder?code=<FUNCTION_KEY>` (or set header auth)
-    - Header: `Content-Type: application/json`
-    - Body: `@triggerBody()` (the incident payload)
-- **3) Attach the playbook to an automation rule**
-  - Microsoft Sentinel → Automation → Automation rules → Create
-  - Trigger: “When incident is created”
-  - Action: “Run playbook” → select the playbook you created
-
-If you prefer to keep the Function private, place it behind API Management / private networking and update the playbook HTTP target accordingly.
-
-#### Optional: provision the Sentinel playbook with Terraform
+#### Provision the Sentinel playbook with Terraform
 
 Terraform can also provision a **Logic App playbook** that triggers on **incident creation** and POSTs the incident payload to the responder Function.
 
@@ -140,9 +122,68 @@ Note: the Microsoft Sentinel API connection may require you to open the Logic Ap
 
 ### 3) Validate end-to-end behavior
 
-- Confirm **Traffic Analytics** is ingesting data into Log Analytics (`AzureNetworkAnalytics_CL`). The default sample subnet has no workloads attached, so telemetry may stay low until you attach NICs or peer traffic; for realistic volume, add production VNets to `virtual_network_ids` or deploy test VMs on that subnet.
-- Confirm the **scheduled analytics rule** is creating incidents.
-- Trigger your **automation rule/playbook** to POST the incident payload to the Function endpoint and confirm the Function returns JSON with a `recommendation`.
+Work through these in order. Timing: **Traffic Analytics** can take **30 minutes to several hours** after traffic exists before `AzureNetworkAnalytics_CL` appears or returns rows.
+
+#### A) Traffic-test VMs (when `create_traffic_test_vms = true`)
+
+1. From the repo (or `terraform/`), read the VM addresses:
+   - `terraform output traffic_test_vm_a_public_ip`
+   - `terraform output traffic_test_vm_b_public_ip`
+   - `terraform output traffic_test_vm_a_private_ip`
+   - `terraform output traffic_test_vm_b_private_ip`
+2. SSH to **VM A** with the private key that matches `traffic_test_vm_ssh_public_key` in `terraform.tfvars` (user is `traffic_test_vm_admin_username`, default `azureuser`).
+3. Confirm the ping loop service is running (cloud-init installs a systemd unit that pings the **other** VM’s private IP):
+
+   ```bash
+   systemctl status ping-peer.service
+   journalctl -u ping-peer.service -n 30 --no-pager
+   ```
+
+   Repeat on **VM B**. You should see successful `ping` to the peer private IP.
+4. If the service is not active, wait a few minutes after first boot (cloud-init may still be running), then check `sudo cloud-init status --long` and reboot once if needed.
+
+#### B) Flow logs and Traffic Analytics (Log Analytics)
+
+1. Open the **Log Analytics workspace** Terraform created (output `log_analytics_workspace_name`) → **Logs**.
+2. When the table exists and has data, run:
+
+   ```kusto
+   AzureNetworkAnalytics_CL
+   | where TimeGenerated > ago(2h)
+   | summarize rows=count(), FirstSeen=min(TimeGenerated), LastSeen=max(TimeGenerated)
+   ```
+
+   Do **not** use `first` as a column name in `summarize` (it is reserved in KQL). If the workspace says the table is unknown, either wait longer or confirm VNet flow logs and Traffic Analytics still target this workspace.
+3. To see whether any network-analytics table name exists yet:
+
+   ```kusto
+   union *
+   | where $table contains "NetworkAnalytics"
+   | summarize c=count() by $table
+   | order by c desc
+   ```
+
+#### C) Sentinel scheduled rule and incidents
+
+1. In **Microsoft Sentinel** (same workspace), open **Analytics** and confirm the scheduled rule (for example **High-risk network traffic**) is **On**.
+2. In **Logs**, check for recent incidents:
+
+   ```kusto
+   SecurityIncident
+   | where TimeGenerated > ago(7d)
+   | project TimeGenerated, Title, Severity, Status
+   | order by TimeGenerated desc
+   ```
+
+   Until `AzureNetworkAnalytics_CL` is populated and your `high_risk_network_query` matches real traffic, the rule may not fire; the default bootstrap query in Terraform is intentionally conservative.
+
+#### D) Playbook (Logic App) and Function
+
+1. Open the **Consumption** Logic App playbook (output `sentinel_playbook_name` / `sentinel_playbook_id`). In **API connections**, ensure the **Microsoft Sentinel** connection status is **Connected** (use **Authorize** / **Edit API connection** if it shows **Error**).
+2. **Logic app designer** should show the **incident** trigger and **HTTP** action to the Function. **Save** if you changed connections.
+3. Create or wait for a **Sentinel incident** that matches your automation (or run the playbook manually from **Runs history** if you add a test trigger).
+4. Open **Runs history** on the Logic App: the run should succeed and the HTTP action should **POST** to `.../api/sentinel-responder` with `x-functions-key`.
+5. On the **Function App** → **Functions** → `sentinel_responder` → **Monitor** (or Application Insights if configured), confirm invocations and a JSON response that includes a **`recommendation`** (shape depends on `function_app` code).
 
 ## Configuration notes
 
@@ -154,3 +195,4 @@ Note: the Microsoft Sentinel API connection may require you to open the Logic Ap
 - `openai_location` should be an Azure OpenAI region where your subscription has model quota.
 - `response_webhook_url` is optional and sensitive; keep it in local or CI-provided tfvars.
 - `auto_response_mode` should remain `recommend` until automatic response actions are implemented and approved.
+- `create_traffic_test_vms` (default `false`) provisions two Ubuntu VMs on the sample subnet with a systemd ping loop between their private IPs; set `traffic_test_vm_size` if your region returns `SkuNotAvailable` for the default SKU. Outputs: `traffic_test_vm_*_public_ip`, `traffic_test_vm_*_private_ip`.

@@ -85,10 +85,30 @@ output "openai_deployment_name" {
 
 output "sentinel_playbook_id" {
   description = "Resource ID of the optional Terraform-managed Sentinel incident playbook (Logic App workflow)."
-  value       = var.create_sentinel_playbook ? azurerm_logic_app_workflow.sentinel_incident_playbook[0].id : null
+  value       = var.create_sentinel_playbook ? azapi_resource.sentinel_incident_playbook[0].id : null
 }
 
 output "sentinel_playbook_name" {
   description = "Name of the optional Terraform-managed Sentinel incident playbook (Logic App workflow)."
-  value       = var.create_sentinel_playbook ? azurerm_logic_app_workflow.sentinel_incident_playbook[0].name : null
+  value       = var.create_sentinel_playbook ? azapi_resource.sentinel_incident_playbook[0].name : null
+}
+
+output "traffic_test_vm_a_public_ip" {
+  description = "Public IP of traffic-test VM A when create_traffic_test_vms is true; null otherwise."
+  value       = local.traffic_test_vms_enabled ? azurerm_public_ip.traffic_test[0].ip_address : null
+}
+
+output "traffic_test_vm_b_public_ip" {
+  description = "Public IP of traffic-test VM B when create_traffic_test_vms is true; null otherwise."
+  value       = local.traffic_test_vms_enabled ? azurerm_public_ip.traffic_test[1].ip_address : null
+}
+
+output "traffic_test_vm_a_private_ip" {
+  description = "Private IP of traffic-test VM A when create_traffic_test_vms is true; null otherwise."
+  value       = local.traffic_test_vms_enabled ? azurerm_network_interface.traffic_test[0].private_ip_address : null
+}
+
+output "traffic_test_vm_b_private_ip" {
+  description = "Private IP of traffic-test VM B when create_traffic_test_vms is true; null otherwise."
+  value       = local.traffic_test_vms_enabled ? azurerm_network_interface.traffic_test[1].private_ip_address : null
 }

@@ -286,70 +286,71 @@ resource "azurerm_api_connection" "sentinel" {
   tags = local.common_tags
 }
 
-resource "azurerm_logic_app_workflow" "sentinel_incident_playbook" {
-  count               = var.create_sentinel_playbook ? 1 : 0
-  name                = coalesce(var.sentinel_playbook_name, "${local.name_prefix}-sentinel-playbook")
-  location            = azurerm_resource_group.soc.location
-  resource_group_name = azurerm_resource_group.soc.name
-  tags                = local.common_tags
+resource "azapi_resource" "sentinel_incident_playbook" {
+  count     = var.create_sentinel_playbook ? 1 : 0
+  type      = "Microsoft.Logic/workflows@2019-05-01"
+  name      = coalesce(var.sentinel_playbook_name, "${local.name_prefix}-sentinel-playbook")
+  location  = azurerm_resource_group.soc.location
+  parent_id = azurerm_resource_group.soc.id
 
-  workflow_parameters = {
-    "$connections" = jsonencode({
-      defaultValue = {}
-      type         = "Object"
-    })
-  }
+  tags = local.common_tags
 
-  parameters = {
-    "$connections" = jsonencode({
-      azuresentinel = {
-        connectionId   = azurerm_api_connection.sentinel[0].id
-        connectionName = azurerm_api_connection.sentinel[0].name
-        id             = azurerm_api_connection.sentinel[0].managed_api_id
-      }
-    })
-  }
-}
-
-resource "azurerm_logic_app_trigger_custom" "sentinel_incident_created" {
-  count        = var.create_sentinel_playbook ? 1 : 0
-  logic_app_id = azurerm_logic_app_workflow.sentinel_incident_playbook[0].id
-  name         = "Microsoft_Sentinel_incident"
-
-  body = jsonencode({
-    type = "ApiConnectionWebhook"
-    inputs = {
-      host = {
-        connection = {
-          name = "@parameters('$connections')['azuresentinel']['connectionId']"
+  body = {
+    properties = {
+      state = "Enabled"
+      parameters = {
+        "$connections" = {
+          value = {
+            azuresentinel = {
+              connectionId   = azurerm_api_connection.sentinel[0].id
+              connectionName = azurerm_api_connection.sentinel[0].name
+              id             = azurerm_api_connection.sentinel[0].managed_api_id
+            }
+          }
         }
       }
-      body = {
-        callback_url = "@{listCallbackUrl()}"
+      definition = {
+        "$schema"      = "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#"
+        contentVersion = "1.0.0.0"
+        parameters = {
+          "$connections" = {
+            type         = "Object"
+            defaultValue = {}
+          }
+        }
+        triggers = {
+          Microsoft_Sentinel_incident = {
+            type = "ApiConnectionWebhook"
+            inputs = {
+              host = {
+                connection = {
+                  name = "@parameters('$connections')['azuresentinel']['connectionId']"
+                }
+              }
+              path = "/incident-creation"
+              body = {
+                callback_url = "@{listCallbackUrl()}"
+              }
+            }
+          }
+        }
+        actions = {
+          Post_to_responder_function = {
+            type = "Http"
+            inputs = {
+              method = "POST"
+              uri    = local.responder_function_invoke_url
+              headers = {
+                "Content-Type"    = "application/json"
+                "x-functions-key" = var.sentinel_playbook_function_key
+              }
+              body = "@triggerBody()"
+            }
+            runAfter = {}
+          }
+        }
+        outputs = {}
       }
-      path = "/incident-creation"
     }
-  })
-}
-
-resource "azurerm_logic_app_action_custom" "post_incident_to_function" {
-  count        = var.create_sentinel_playbook ? 1 : 0
-  logic_app_id = azurerm_logic_app_workflow.sentinel_incident_playbook[0].id
-  name         = "Post_to_responder_function"
-
-  body = jsonencode({
-    type = "Http"
-    inputs = {
-      method = "POST"
-      uri    = local.responder_function_invoke_url
-      headers = {
-        "Content-Type"    = "application/json"
-        "x-functions-key" = var.sentinel_playbook_function_key
-      }
-      body = "@triggerBody()"
-    }
-    # First action after the trigger: use empty runAfter. Trigger names are not valid runAfter
-    # targets (they live under `triggers`, not `actions`), which causes InvalidTemplate otherwise.
-    runAfter = {}
-  })
+  }
 }
