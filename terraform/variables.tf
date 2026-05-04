@@ -249,6 +249,17 @@ variable "sentinel_playbook_name" {
   default     = null
 }
 
+variable "sentinel_playbook_automation_rule_order" {
+  description = "Execution order (1-1000) for the Sentinel automation rule that runs the responder playbook on new incidents. Increase if this conflicts with an existing rule in the workspace."
+  type        = number
+  default     = 10
+
+  validation {
+    condition     = var.sentinel_playbook_automation_rule_order >= 1 && var.sentinel_playbook_automation_rule_order <= 1000
+    error_message = "sentinel_playbook_automation_rule_order must be between 1 and 1000."
+  }
+}
+
 variable "create_traffic_test_vms" {
   description = "When true (and create_minimal_sample_network is true), provisions two Ubuntu VMs on the sample subnet with public IPs. Cloud-init runs a systemd service that pings the peer in a loop to generate east-west ICMP for VNet flow logs / Traffic Analytics."
   type        = bool

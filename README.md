@@ -104,12 +104,13 @@ Then wire Microsoft Sentinel to call the responder Function when an **incident i
 
 #### Provision the Sentinel playbook with Terraform
 
-Terraform can also provision a **Logic App playbook** that triggers on **incident creation** and POSTs the incident payload to the responder Function.
+Terraform can also provision a **Logic App playbook** that POSTs the incident payload to the responder Function, plus a **Sentinel automation rule** so **new incidents actually start that playbook** (Logic App **Run history** stays empty until Sentinel invokes the workflow).
 
 - **How to use**
   - Set `create_sentinel_playbook = true`
   - Set `sentinel_playbook_function_key` to a Function key value (Azure portal → Function App → Functions → `sentinel_responder` → Function Keys)
   - Apply Terraform, then use the outputs
+  - If you already have automation rules in the workspace, set `sentinel_playbook_automation_rule_order` (1–1000) in `terraform.tfvars` to a free order so apply does not conflict.
 
 Example `terraform.tfvars`:
 
@@ -118,9 +119,12 @@ create_sentinel_playbook       = true
 sentinel_playbook_function_key = "<function-key>"
 ```
 
-After `terraform apply`, the playbook resource ID is output as `sentinel_playbook_id`.
+After `terraform apply`, the playbook resource ID is output as `sentinel_playbook_id`, and the automation rule as `sentinel_playbook_automation_rule_id`.
 
-Note: the Microsoft Sentinel API connection may require you to open the Logic App in the Azure portal once and click **Authorize** on the connection, depending on your tenant policies.
+Notes:
+
+- Terraform assigns **Microsoft Sentinel Automation Contributor** on the SOC **resource group** to the **Azure Security Insights** enterprise application (Sentinel’s service account) so automation rules may run the playbook. The identity running `terraform apply` needs permission to create that role assignment (for example **Owner** or **User Access Administrator** on the subscription or resource group). Terraform also uses the **azuread** provider to resolve that service principal by display name (same as the [Sentinel playbook permissions](https://learn.microsoft.com/en-us/azure/sentinel/automation/run-playbooks) flow in the portal).
+- The Microsoft Sentinel API connection may require you to open the Logic App in the Azure portal once and click **Authorize** on the connection, depending on your tenant policies.
 
 ### 3) Validate end-to-end behavior
 

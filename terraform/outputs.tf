@@ -93,6 +93,11 @@ output "sentinel_playbook_name" {
   value       = var.create_sentinel_playbook ? azapi_resource.sentinel_incident_playbook[0].name : null
 }
 
+output "sentinel_playbook_automation_rule_id" {
+  description = "Resource ID of the Sentinel automation rule that runs the responder playbook when an incident is created; null if create_sentinel_playbook is false."
+  value       = var.create_sentinel_playbook ? azurerm_sentinel_automation_rule.incident_run_responder_playbook[0].id : null
+}
+
 output "traffic_test_vm_a_public_ip" {
   description = "Public IP of traffic-test VM A when create_traffic_test_vms is true; null otherwise."
   value       = local.traffic_test_vms_enabled ? azurerm_public_ip.traffic_test[0].ip_address : null

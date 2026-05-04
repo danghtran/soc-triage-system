@@ -15,6 +15,10 @@ terraform {
       source  = "hashicorp/random"
       version = "~> 3.6"
     }
+    azuread = {
+      source  = "hashicorp/azuread"
+      version = "~> 3.0"
+    }
   }
 }
 
@@ -24,3 +28,5 @@ provider "azurerm" {
 }
 
 provider "azapi" {}
+
+provider "azuread" {}

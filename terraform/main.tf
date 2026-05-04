@@ -354,3 +354,46 @@ resource "azapi_resource" "sentinel_incident_playbook" {
     }
   }
 }
+
+# Microsoft Sentinel requires this RBAC on the playbook's resource group (same as portal Settings > Playbook permissions).
+data "azuread_service_principal" "azure_security_insights" {
+  count        = var.create_sentinel_playbook ? 1 : 0
+  display_name = "Azure Security Insights"
+}
+
+resource "azurerm_role_assignment" "sentinel_automation_contributor_soc_rg" {
+  count                = var.create_sentinel_playbook ? 1 : 0
+  scope                = azurerm_resource_group.soc.id
+  role_definition_name = "Microsoft Sentinel Automation Contributor"
+  principal_id         = data.azuread_service_principal.azure_security_insights[0].object_id
+
+  depends_on = [
+    azurerm_sentinel_log_analytics_workspace_onboarding.soc,
+  ]
+}
+
+# Registers with Microsoft Sentinel so new incidents invoke the Logic App (webhook), which then POSTs to the Function.
+resource "random_uuid" "sentinel_incident_playbook_automation_rule" {
+  count = var.create_sentinel_playbook ? 1 : 0
+}
+
+resource "azurerm_sentinel_automation_rule" "incident_run_responder_playbook" {
+  count                      = var.create_sentinel_playbook ? 1 : 0
+  name                       = random_uuid.sentinel_incident_playbook_automation_rule[0].result
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.soc.id
+  display_name               = "${local.name_prefix}-run-responder-playbook-on-incident"
+  order                      = var.sentinel_playbook_automation_rule_order
+  triggers_on                = "Incidents"
+  triggers_when              = "Created"
+
+  action_playbook {
+    logic_app_id = azapi_resource.sentinel_incident_playbook[0].id
+    order        = 1
+  }
+
+  depends_on = [
+    azurerm_sentinel_log_analytics_workspace_onboarding.soc,
+    azapi_resource.sentinel_incident_playbook,
+    azurerm_role_assignment.sentinel_automation_contributor_soc_rg,
+  ]
+}
