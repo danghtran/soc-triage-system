@@ -122,10 +122,18 @@ variable "traffic_analytics_interval_minutes" {
 variable "high_risk_network_query" {
   description = <<-EOT
     KQL for the scheduled Sentinel rule. The default references only the Usage table so the rule can be created
-    before Traffic Analytics creates AzureNetworkAnalytics_CL. After that table appears (flow logs + TA ingesting),
-    override with a Traffic Analytics query, for example:
-    AzureNetworkAnalytics_CL | where FlowStatus_s =~ "D" or AllowedInFlows_d > 1000 or DeniedInFlows_d > 1000
-    | summarize EventCount = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated) by SrcIP_s, DestIP_s, DestPort_d, L4Protocol_s | where EventCount > 10
+    before Traffic Analytics data exists in Log Analytics.
+
+    For **virtual network flow logs** (this repo’s default), Traffic Analytics writes to **NTANetAnalytics** (and related
+    tables such as **NTAIpDetails**), not **AzureNetworkAnalytics_CL**. The latter is commonly used with **NSG** flow log
+    / older Traffic Analytics documentation. See:
+    https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-queries
+
+    Example override (tune thresholds and time window for your environment):
+    NTANetAnalytics
+    | where TimeGenerated > ago(1h) and SubType == "FlowLog"
+    | summarize EventCount = count() by SrcIp, DestIp, DestPort, L4Protocol
+    | where EventCount > 50
   EOT
   type        = string
   default     = <<-KQL

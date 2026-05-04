@@ -112,3 +112,13 @@ output "traffic_test_vm_b_private_ip" {
   description = "Private IP of traffic-test VM B when create_traffic_test_vms is true; null otherwise."
   value       = local.traffic_test_vms_enabled ? azurerm_network_interface.traffic_test[1].private_ip_address : null
 }
+
+output "traffic_test_vm_a_name" {
+  description = "Azure VM resource name for traffic-test VM A when create_traffic_test_vms is true; null otherwise."
+  value       = local.traffic_test_vms_enabled ? azurerm_linux_virtual_machine.traffic_test_a[0].name : null
+}
+
+output "traffic_test_vm_b_name" {
+  description = "Azure VM resource name for traffic-test VM B when create_traffic_test_vms is true; null otherwise."
+  value       = local.traffic_test_vms_enabled ? azurerm_linux_virtual_machine.traffic_test_b[0].name : null
+}

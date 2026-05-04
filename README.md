@@ -23,9 +23,11 @@ This repository contains a Terraform starter for an Azure-native SOC triage pipe
 
 ## Architecture
 
+For **diagrams** (Mermaid) and a **step-by-step traffic / incident flow**, see [docs/architecture-and-traffic-flow.md](docs/architecture-and-traffic-flow.md).
+
 1. **Virtual network flow logs** target one or more VNets (the sample VNet created by Terraform and/or VNets you list) through Network Watcher.
 2. Traffic Analytics writes enriched network telemetry to the Log Analytics workspace.
-3. Microsoft Sentinel runs the scheduled analytics rule against `AzureNetworkAnalytics_CL` and creates incidents. After moving to VNet flow logs, confirm your KQL still matches the [current Traffic Analytics schema](https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema).
+3. Microsoft Sentinel runs the scheduled analytics rule against **Traffic Analytics tables in Log Analytics** (for **VNet** flow logs, primarily **`NTANetAnalytics`**; **`AzureNetworkAnalytics_CL`** is the NSG-oriented table in [Microsoft’s query samples](https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-queries)). Align KQL with the [Traffic Analytics schema](https://learn.microsoft.com/en-us/azure/network-watcher/traffic-analytics-schema).
 4. Sentinel automation can call the `sentinel-responder` Function endpoint with incident or alert context.
 5. The Function uses managed identity to call Azure OpenAI and returns a JSON triage recommendation. If `response_webhook_url` is set, it also posts the result to a downstream SOAR, ticketing, or notification endpoint.
 
@@ -122,7 +124,9 @@ Note: the Microsoft Sentinel API connection may require you to open the Logic Ap
 
 ### 3) Validate end-to-end behavior
 
-Work through these in order. Timing: **Traffic Analytics** can take **30 minutes to several hours** after traffic exists before `AzureNetworkAnalytics_CL` appears or returns rows.
+Work through these in order. Timing: **Traffic Analytics** can take **30 minutes to several hours** after traffic exists before **`NTANetAnalytics`** has **`SubType == "FlowLog"`** rows (portal maps can show activity while KQL still looks empty if you query the wrong table or subtype).
+
+You can also run the helper scripts (Terraform outputs + Azure CLI checks): **`scripts/validate-e2e.ps1`** on Windows (PowerShell 5.1+), or **`scripts/validate-e2e.sh`** on Linux/macOS/Git Bash (needs `jq` and `curl`). They use **fast** Log Analytics queries (`take 1`) by default; the slow **`union *`** discovery is opt-in (`-IncludeSlowLogAnalytics` / `--include-slow-log-analytics`).
 
 #### A) Traffic-test VMs (when `create_traffic_test_vms = true`)
 
@@ -142,26 +146,31 @@ Work through these in order. Timing: **Traffic Analytics** can take **30 minutes
    Repeat on **VM B**. You should see successful `ping` to the peer private IP.
 4. If the service is not active, wait a few minutes after first boot (cloud-init may still be running), then check `sudo cloud-init status --long` and reboot once if needed.
 
+To **push more east–west traffic without SSH**, run **`scripts/generate-flow-traffic.ps1`** (Windows PowerShell) or **`scripts/generate-flow-traffic.sh`** (Git Bash/Linux). They use Azure CLI `vm run-command` to ping between the two VMs using Terraform outputs (`traffic_test_vm_*_name` / private IPs). You still must wait for **Traffic Analytics** processing before **`NTANetAnalytics`** shows **`FlowLog`** rows for that traffic.
+
 #### B) Flow logs and Traffic Analytics (Log Analytics)
 
+**Important:** For **VNet flow logs**, Traffic Analytics writes to **`NTANetAnalytics`** (and related tables such as **`NTAIpDetails`**), not necessarily to **`AzureNetworkAnalytics_CL`** (Microsoft documents that name under **NSG** flow log samples). If the portal **Traffic Analytics** view shows traffic but **`AzureNetworkAnalytics_CL`** fails to resolve, query **`NTANetAnalytics`** instead—that is **expected** for this stack, not a failed deployment.
+
 1. Open the **Log Analytics workspace** Terraform created (output `log_analytics_workspace_name`) → **Logs**.
-2. When the table exists and has data, run:
+2. After Traffic Analytics has run, try:
 
    ```kusto
-   AzureNetworkAnalytics_CL
-   | where TimeGenerated > ago(2h)
+   NTANetAnalytics
+   | where TimeGenerated > ago(2h) and SubType == "FlowLog"
    | summarize rows=count(), FirstSeen=min(TimeGenerated), LastSeen=max(TimeGenerated)
    ```
 
-   Do **not** use `first` as a column name in `summarize` (it is reserved in KQL). If the workspace says the table is unknown, either wait longer or confirm VNet flow logs and Traffic Analytics still target this workspace.
-3. To see whether any network-analytics table name exists yet:
+   Do **not** use `first` as a column name in `summarize` (it is reserved in KQL). If you get no rows, wait for the next TA interval or generate more traffic; **`NTANetAnalytics`** can still contain only **`StatusMessage`** (or similar) rows until **`FlowLog`** aggregation completes.
+3. Optional: quick existence probe (the `union *` pattern can be **very slow** on busy workspaces):
 
    ```kusto
-   union *
-   | where $table contains "NetworkAnalytics"
-   | summarize c=count() by $table
-   | order by c desc
+   NTANetAnalytics
+   | where TimeGenerated > ago(2h)
+   | take 5
    ```
+
+   Filter with `SubType == "FlowLog"` when you care about actual flow tuples.
 
 #### C) Sentinel scheduled rule and incidents
 
@@ -175,7 +184,7 @@ Work through these in order. Timing: **Traffic Analytics** can take **30 minutes
    | order by TimeGenerated desc
    ```
 
-   Until `AzureNetworkAnalytics_CL` is populated and your `high_risk_network_query` matches real traffic, the rule may not fire; the default bootstrap query in Terraform is intentionally conservative.
+   Until **`NTANetAnalytics`** (or whatever table your **`high_risk_network_query`** uses) matches real traffic, the rule may not fire; the default bootstrap query in Terraform is intentionally conservative.
 
 #### D) Playbook (Logic App) and Function
 
@@ -191,8 +200,8 @@ Work through these in order. Timing: **Traffic Analytics** can take **30 minutes
 - `create_minimal_sample_network` (default `true`) provisions a minimal VNet (`10.248.0.0/16`), subnet (`10.248.1.0/24`), and NSG for runnable defaults. Outputs: `sample_virtual_network_id`, `sample_subnet_id`, `sample_network_security_group_id`.
 - `enable_flow_logs` (default `true`) toggles Network Watcher **virtual network** flow logs plus Traffic Analytics to the workspace.
 - `virtual_network_ids` lists **additional** virtual network resource IDs for flow logs; combined with the sample VNet when `create_minimal_sample_network` is true. Use `create_minimal_sample_network = false` if you want **only** your own VNets.
-- `high_risk_network_query` defaults to a **bootstrap** query on the `Usage` table so Terraform can create the rule before `AzureNetworkAnalytics_CL` exists (Sentinel validates KQL at create time). After Traffic Analytics ingests network telemetry, set `high_risk_network_query` in tfvars to your real Traffic Analytics KQL (see the variable description in `variables.tf` for an example).
+- `high_risk_network_query` defaults to a **bootstrap** query on the `Usage` table so Terraform can create the rule before VNet Traffic Analytics data exists (Sentinel validates KQL at create time). After **`NTANetAnalytics`** has the rows you care about, set `high_risk_network_query` in tfvars to VNet-aligned KQL (see `variables.tf`; NSG-centric **`AzureNetworkAnalytics_CL`** samples on Learn apply to NSG flow logs, not this repo’s default VNet path).
 - `openai_location` should be an Azure OpenAI region where your subscription has model quota.
 - `response_webhook_url` is optional and sensitive; keep it in local or CI-provided tfvars.
 - `auto_response_mode` should remain `recommend` until automatic response actions are implemented and approved.
-- `create_traffic_test_vms` (default `false`) provisions two Ubuntu VMs on the sample subnet with a systemd ping loop between their private IPs; set `traffic_test_vm_size` if your region returns `SkuNotAvailable` for the default SKU. Outputs: `traffic_test_vm_*_public_ip`, `traffic_test_vm_*_private_ip`.
+- `create_traffic_test_vms` (default `false`) provisions two Ubuntu VMs on the sample subnet with a systemd ping loop between their private IPs; set `traffic_test_vm_size` if your region returns `SkuNotAvailable` for the default SKU. Outputs: `traffic_test_vm_*_public_ip`, `traffic_test_vm_*_private_ip`, `traffic_test_vm_*_name` (for `scripts/generate-flow-traffic.*`).
