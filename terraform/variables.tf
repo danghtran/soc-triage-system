@@ -230,6 +230,32 @@ variable "response_webhook_url" {
   sensitive   = true
 }
 
+variable "enable_incident_demo" {
+  description = "When true, provisions Microsoft Sentinel Contributor on the workspace for the Function identity, sets demo credentials in app settings, and enables the anonymous /api/incident-demo HTML flow to create test incidents. Disable in production or front the app with Azure AD / API Management."
+  type        = bool
+  default     = false
+}
+
+variable "incident_demo_username" {
+  description = "Username for the incident-demo login form (plain HTTP form auth, not Azure AD)."
+  type        = string
+  default     = "demo"
+}
+
+variable "incident_demo_password" {
+  description = "Password for the incident-demo login. When null and enable_incident_demo is true, Terraform generates a random password (see output incident_demo_generated_password)."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "incident_demo_session_secret" {
+  description = "HMAC secret for incident-demo session cookies. When null and enable_incident_demo is true, Terraform generates a random value."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "create_sentinel_playbook" {
   description = "When true, provisions a Logic App playbook that triggers on Sentinel incident creation and POSTs the incident payload to the responder Function endpoint."
   type        = bool

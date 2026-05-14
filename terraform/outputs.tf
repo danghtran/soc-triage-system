@@ -68,6 +68,17 @@ output "function_app_default_hostname" {
   value       = azurerm_linux_function_app.responder.default_hostname
 }
 
+output "incident_demo_url" {
+  description = "HTTPS URL of the optional HTML incident demo (anonymous route); null when enable_incident_demo is false."
+  value       = var.enable_incident_demo ? "https://${azurerm_linux_function_app.responder.default_hostname}/api/incident-demo" : null
+}
+
+output "incident_demo_generated_password" {
+  description = "When enable_incident_demo is true and incident_demo_password was not set, the generated demo password (otherwise null). Retrieve with terraform output -raw incident_demo_generated_password."
+  sensitive   = true
+  value       = !var.enable_incident_demo || var.incident_demo_password != null ? null : random_password.incident_demo_password[0].result
+}
+
 output "openai_account_name" {
   description = "Azure OpenAI account that hosts the triage model deployment."
   value       = azurerm_cognitive_account.openai.name

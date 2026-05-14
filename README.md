@@ -40,6 +40,7 @@ The responder defaults to `recommend` mode. Set `auto_response_mode = "auto"` on
   - `terraform/terraform.tfvars.example`: Example variables (regions, optional Network Watcher, extra VNet IDs, model deployment, mode).
 - `function_app/`: Azure Functions Python app.
   - `function_app/sentinel_responder/__init__.py`: HTTP-triggered function that accepts Sentinel incident/alert JSON, calls Azure OpenAI chat completions, and returns JSON (and optionally POSTs to `RESPONSE_WEBHOOK_URL`).
+  - `function_app/incident_demo/__init__.py`: Optional **anonymous** HTTP route `GET|POST /api/incident-demo` with a small HTML sign-in page; after login, creates a real **Microsoft Sentinel** incident via the Azure Resource Manager API using the Function App’s **managed identity** (for labs and playbook testing). Terraform wires credentials and workspace-scoped **Microsoft Sentinel Contributor** when `enable_incident_demo` is true (see `terraform/variables.tf`).
 
 ## Prerequisites
 
@@ -95,6 +96,14 @@ func azure functionapp publish $fn --python
 ```
 
 Then wire Microsoft Sentinel to call the responder Function when an **incident is created**.
+
+#### Optional: HTML incident demo (login page → create Sentinel incident)
+
+When **`enable_incident_demo`** is `true` in `terraform.tfvars`, `terraform apply` wires app settings and grants **Microsoft Sentinel Contributor** on the workspace so the Function identity can create incidents. After deploy, open **`https://<function_app_default_hostname>/api/incident-demo`**, sign in with **`incident_demo_username`** / **`incident_demo_password`**, then use **Trigger Sentinel incident**. That issues a **PUT** to the [Sentinel incidents REST API](https://learn.microsoft.com/en-us/rest/api/securityinsights/incidents/create-or-update) using the Function’s managed identity.
+
+- If you did not set `incident_demo_password` in `terraform.tfvars`, Terraform generated one. Retrieve it with:  
+  `terraform output -raw incident_demo_generated_password`
+- **Security:** this route uses **`authLevel = anonymous`** plus a simple form login (not Azure AD). Anyone who can reach the URL can attempt logins. Set **`enable_incident_demo = false`** for production-style deployments, or place **API Management** / **Easy Auth** in front of the Function App.
 
 - **Function endpoint**:
   - `https://<function_app_default_hostname>/api/sentinel-responder`

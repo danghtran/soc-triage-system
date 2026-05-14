@@ -17,11 +17,30 @@ locals {
 
   flow_log_network_watcher_name = var.create_network_watcher ? azurerm_network_watcher.managed[0].name : data.azurerm_network_watcher.regional[0].name
   flow_log_network_watcher_rg   = var.create_network_watcher ? azurerm_resource_group.soc.name : data.azurerm_network_watcher.regional[0].resource_group_name
+
+  incident_demo_password_effective = !var.enable_incident_demo ? "" : (
+    var.incident_demo_password != null ? var.incident_demo_password : random_password.incident_demo_password[0].result
+  )
+  incident_demo_session_secret_effective = !var.enable_incident_demo ? "" : (
+    var.incident_demo_session_secret != null ? var.incident_demo_session_secret : random_password.incident_demo_session_secret[0].result
+  )
 }
 
 resource "random_string" "suffix" {
   length  = 6
   upper   = false
+  special = false
+}
+
+resource "random_password" "incident_demo_password" {
+  count   = var.enable_incident_demo && var.incident_demo_password == null ? 1 : 0
+  length  = 24
+  special = false
+}
+
+resource "random_password" "incident_demo_session_secret" {
+  count   = var.enable_incident_demo && var.incident_demo_session_secret == null ? 1 : 0
+  length  = 48
   special = false
 }
 
@@ -239,16 +258,26 @@ resource "azurerm_linux_function_app" "responder" {
     }
   }
 
-  app_settings = {
-    "FUNCTIONS_WORKER_RUNTIME"       = "python"
-    "SCM_DO_BUILD_DURING_DEPLOYMENT" = "true"
-    "LOG_ANALYTICS_WORKSPACE_ID"     = azurerm_log_analytics_workspace.soc.workspace_id
-    "SENTINEL_WORKSPACE_RESOURCE_ID" = azurerm_log_analytics_workspace.soc.id
-    "AZURE_OPENAI_ENDPOINT"          = azurerm_cognitive_account.openai.endpoint
-    "AZURE_OPENAI_DEPLOYMENT"        = azurerm_cognitive_deployment.triage_model.name
-    "AUTO_RESPONSE_MODE"             = var.auto_response_mode
-    "RESPONSE_WEBHOOK_URL"           = var.response_webhook_url
-  }
+  app_settings = merge(
+    {
+      "FUNCTIONS_WORKER_RUNTIME"       = "python"
+      "SCM_DO_BUILD_DURING_DEPLOYMENT" = "true"
+      "LOG_ANALYTICS_WORKSPACE_ID"     = azurerm_log_analytics_workspace.soc.workspace_id
+      "SENTINEL_WORKSPACE_RESOURCE_ID" = azurerm_log_analytics_workspace.soc.id
+      "AZURE_OPENAI_ENDPOINT"          = azurerm_cognitive_account.openai.endpoint
+      "AZURE_OPENAI_DEPLOYMENT"        = azurerm_cognitive_deployment.triage_model.name
+      "AUTO_RESPONSE_MODE"             = var.auto_response_mode
+      "RESPONSE_WEBHOOK_URL"           = var.response_webhook_url
+    },
+    var.enable_incident_demo ? {
+      "INCIDENT_DEMO_ENABLED"        = "true"
+      "INCIDENT_DEMO_USERNAME"       = var.incident_demo_username
+      "INCIDENT_DEMO_PASSWORD"       = local.incident_demo_password_effective
+      "INCIDENT_DEMO_SESSION_SECRET" = local.incident_demo_session_secret_effective
+    } : {
+      "INCIDENT_DEMO_ENABLED" = "false"
+    }
+  )
 }
 
 resource "azurerm_role_assignment" "function_openai_user" {
@@ -266,6 +295,13 @@ resource "azurerm_role_assignment" "function_log_analytics_reader" {
 resource "azurerm_role_assignment" "function_sentinel_responder" {
   scope                = azurerm_resource_group.soc.id
   role_definition_name = "Microsoft Sentinel Responder"
+  principal_id         = azurerm_linux_function_app.responder.identity[0].principal_id
+}
+
+resource "azurerm_role_assignment" "function_sentinel_contributor_incident_demo" {
+  count                = var.enable_incident_demo ? 1 : 0
+  scope                = azurerm_log_analytics_workspace.soc.id
+  role_definition_name = "Microsoft Sentinel Contributor"
   principal_id         = azurerm_linux_function_app.responder.identity[0].principal_id
 }
 
