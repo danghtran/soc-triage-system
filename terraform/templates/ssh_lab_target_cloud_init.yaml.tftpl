@@ -1,0 +1,43 @@
+#cloud-config
+# Lab target: password auth for simulated SSH brute force (isolated sample VNet only).
+users:
+  - name: ${lab_username}
+    plain_text_passwd: ${lab_password}
+    lock_passwd: false
+    sudo: false
+write_files:
+  - path: /usr/local/bin/ping-peer.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      PEER="${peer_ip}"
+      echo "ping-peer: targeting $${PEER}"
+      while true; do
+        ping -c 10 -i 0.2 -W 2 "$${PEER}" || true
+        sleep 25
+      done
+  - path: /etc/systemd/system/ping-peer.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Generate east-west ICMP for flow logs (peer ping loop)
+      After=network-online.target
+      Wants=network-online.target
+      [Service]
+      Type=simple
+      ExecStart=/usr/local/bin/ping-peer.sh
+      Restart=always
+      RestartSec=10
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/ssh/sshd_config.d/99-soc-lab-password.conf
+    permissions: "0644"
+    content: |
+      PasswordAuthentication yes
+      KbdInteractiveAuthentication no
+      UsePAM yes
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable --now ping-peer.service
+  - systemctl restart ssh.socket ssh.service || systemctl restart sshd

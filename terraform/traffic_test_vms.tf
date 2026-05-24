@@ -89,9 +89,15 @@ resource "azurerm_linux_virtual_machine" "traffic_test_a" {
     version   = "latest"
   }
 
-  custom_data = base64encode(templatefile("${path.module}/templates/ping_peer_cloud_init.yaml.tftpl", {
-    peer_ip = azurerm_network_interface.traffic_test[1].private_ip_address
-  }))
+  custom_data = base64encode(
+    local.attack_lab_attacker_enabled ? templatefile("${path.module}/templates/attack_lab_attacker_cloud_init.yaml.tftpl", {
+      peer_ip         = azurerm_network_interface.traffic_test[1].private_ip_address
+      install_nmap    = local.port_scan_lab_enabled
+      install_sshpass = local.ssh_brute_force_lab_enabled
+    }) : templatefile("${path.module}/templates/ping_peer_cloud_init.yaml.tftpl", {
+      peer_ip = azurerm_network_interface.traffic_test[1].private_ip_address
+    })
+  )
 
   lifecycle {
     precondition {
@@ -138,9 +144,15 @@ resource "azurerm_linux_virtual_machine" "traffic_test_b" {
     version   = "latest"
   }
 
-  custom_data = base64encode(templatefile("${path.module}/templates/ping_peer_cloud_init.yaml.tftpl", {
-    peer_ip = azurerm_network_interface.traffic_test[0].private_ip_address
-  }))
+  custom_data = base64encode(
+    local.ssh_brute_force_lab_enabled ? templatefile("${path.module}/templates/ssh_lab_target_cloud_init.yaml.tftpl", {
+      peer_ip        = azurerm_network_interface.traffic_test[0].private_ip_address
+      lab_username   = var.ssh_brute_force_lab_username
+      lab_password   = local.ssh_brute_force_lab_password_effective
+    }) : templatefile("${path.module}/templates/ping_peer_cloud_init.yaml.tftpl", {
+      peer_ip = azurerm_network_interface.traffic_test[0].private_ip_address
+    })
+  )
 
   lifecycle {
     precondition {

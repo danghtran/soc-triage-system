@@ -1,0 +1,15 @@
+// Port scan: one source IP probing many destination ports on a single host (VNet Traffic Analytics).
+// Requires NTANetAnalytics FlowLog rows. Tune DistinctPortThreshold via Terraform.
+let DistinctPortThreshold = 15;
+NTANetAnalytics
+| where TimeGenerated > ago(1h)
+| where SubType == "FlowLog"
+| where isnotempty(SrcIp) and isnotempty(DestIp) and isnotempty(DestPort)
+| where L4Protocol in~ ("T", "TCP", "U", "UDP") or isempty(L4Protocol)
+| summarize
+    DistinctPorts = dcount(DestPort),
+    PortsList = make_set(DestPort, 25),
+    FlowEvents = count()
+  by SrcIp, DestIp, bin(TimeGenerated, 5m)
+| where DistinctPorts >= DistinctPortThreshold
+| project TimeGenerated, SrcIp, DestIp, DistinctPorts, FlowEvents, PortsList

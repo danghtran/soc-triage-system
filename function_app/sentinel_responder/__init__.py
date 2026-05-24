@@ -22,6 +22,7 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     recommendation = build_recommendation(payload)
     response_body = {
         "mode": os.getenv("AUTO_RESPONSE_MODE", "recommend"),
+        "scenario": infer_scenario(payload),
         "recommendation": recommendation,
     }
 
@@ -36,7 +37,61 @@ def main(req: func.HttpRequest) -> func.HttpResponse:
     )
 
 
+def infer_scenario(payload: dict[str, Any]) -> str:
+    blob = json.dumps(payload, default=str).lower()
+    if any(
+        token in blob
+        for token in (
+            "ssh brute",
+            "brute force",
+            "brute-force",
+            "failed password",
+            "t1110",
+            "credentialaccess",
+        )
+    ):
+        return "ssh_brute_force"
+    if any(
+        token in blob
+        for token in (
+            "port scan",
+            "port-scan",
+            "portscan",
+            "t1046",
+            "reconnaissance",
+            "distinctports",
+        )
+    ):
+        return "port_scan"
+    return "general"
+
+
+def system_prompt(scenario: str) -> str:
+    base = (
+        "You are a SOC triage assistant. Review Microsoft Sentinel alerts/incidents and "
+        "return concise JSON with keys: severity, rationale, recommended_actions (array), "
+        "evidence (object with source_ip, target_hosts, failed_attempts when known), "
+        "mitre_techniques (array of IDs, e.g. T1110)."
+    )
+    if scenario == "ssh_brute_force":
+        base += (
+            " This incident is SSH brute-force related (MITRE T1110). "
+            "Recommend blocking or restricting the source IP on NSG/firewall, reviewing "
+            "auth logs on affected Linux hosts, disabling password SSH if keys-only is policy, "
+            "and checking for successful logins from the same source. Do not recommend destructive actions."
+        )
+    elif scenario == "port_scan":
+        base += (
+            " This incident is port-scan / network reconnaissance related (MITRE T1046). "
+            "Recommend reviewing NTANetAnalytics or flow logs for SrcIp and scanned DestPort list, "
+            "correlating with asset ownership, blocking or rate-limiting the scanner at NSG/firewall if unauthorized, "
+            "and checking for follow-on connections from the same source. Do not recommend destructive actions."
+        )
+    return base
+
+
 def build_recommendation(payload: dict[str, Any]) -> dict[str, Any]:
+    scenario = infer_scenario(payload)
     endpoint = os.environ["AZURE_OPENAI_ENDPOINT"].rstrip("/")
     deployment = os.environ["AZURE_OPENAI_DEPLOYMENT"]
     token = DefaultAzureCredential().get_token(OPENAI_SCOPE).token
@@ -48,11 +103,7 @@ def build_recommendation(payload: dict[str, Any]) -> dict[str, Any]:
         "messages": [
             {
                 "role": "system",
-                "content": (
-                    "You are a SOC triage assistant. Review Microsoft Sentinel network "
-                    "alerts and return concise JSON with severity, rationale, recommended "
-                    "containment actions, and evidence fields."
-                ),
+                "content": system_prompt(scenario),
             },
             {
                 "role": "user",

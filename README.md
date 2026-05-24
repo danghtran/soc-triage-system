@@ -20,10 +20,12 @@ This repository contains a Terraform starter for an Azure-native SOC triage pipe
 - Azure OpenAI account and model deployment for alert enrichment.
 - Linux Azure Function App with managed identity for AI-assisted recommendations and optional downstream response webhook posting.
 - Optional **two Linux traffic-test VMs** on the sample subnet (`create_traffic_test_vms`) that ping each other in a loop to generate east–west traffic for VNet flow logs.
+- Optional **SSH brute-force lab** (`enable_ssh_brute_force_lab`): syslog ingestion (AMA), Sentinel rule on failed SSH auth, simulation scripts — see [docs/lab-scenarios-ssh.md](docs/lab-scenarios-ssh.md).
+- Optional **port-scan lab** (`enable_port_scan_lab`): Sentinel rule on **NTANetAnalytics**, `nmap` on VM A, simulation scripts — see [docs/lab-scenarios-port-scan.md](docs/lab-scenarios-port-scan.md).
 
 ## Architecture
 
-For **diagrams** (Mermaid) and a **step-by-step traffic / incident flow**, see [docs/architecture-and-traffic-flow.md](docs/architecture-and-traffic-flow.md).
+For **diagrams** (Mermaid), **traffic / incident flow**, and **attack lab flows** (SSH brute force, port scan), see [docs/architecture-and-traffic-flow.md](docs/architecture-and-traffic-flow.md).
 
 1. **Virtual network flow logs** target one or more VNets (the sample VNet created by Terraform and/or VNets you list) through Network Watcher.
 2. Traffic Analytics writes enriched network telemetry to the Log Analytics workspace.
@@ -218,3 +220,5 @@ To **push more east–west traffic without SSH**, run **`scripts/generate-flow-t
 - `response_webhook_url` is optional and sensitive; keep it in local or CI-provided tfvars.
 - `auto_response_mode` should remain `recommend` until automatic response actions are implemented and approved.
 - `create_traffic_test_vms` (default `false`) provisions two Ubuntu VMs on the sample subnet with a systemd ping loop between their private IPs; set `traffic_test_vm_size` if your region returns `SkuNotAvailable` for the default SKU. Outputs: `traffic_test_vm_*_public_ip`, `traffic_test_vm_*_private_ip`, `traffic_test_vm_*_name` (for `scripts/generate-flow-traffic.*`).
+- `enable_ssh_brute_force_lab` (default `false`, requires `create_traffic_test_vms`) adds AMA syslog collection, a Sentinel rule **SSH brute force (lab)** (MITRE T1110), and password auth on VM B for `scripts/simulate-ssh-brute-force.*`. See [docs/lab-scenarios-ssh.md](docs/lab-scenarios-ssh.md).
+- `enable_port_scan_lab` (default `false`, requires `create_traffic_test_vms`) adds a Sentinel rule **Port scan (lab)** (MITRE T1046) and `nmap` on VM A for `scripts/simulate-port-scan.*`. See [docs/lab-scenarios-port-scan.md](docs/lab-scenarios-port-scan.md).

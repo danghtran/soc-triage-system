@@ -138,3 +138,34 @@ output "traffic_test_vm_b_name" {
   description = "Azure VM resource name for traffic-test VM B when create_traffic_test_vms is true; null otherwise."
   value       = local.traffic_test_vms_enabled ? azurerm_linux_virtual_machine.traffic_test_b[0].name : null
 }
+
+output "ssh_brute_force_lab_enabled" {
+  description = "True when the SSH brute-force lab (syslog DCR, detection rule, lab password on VM B) is provisioned."
+  value       = local.ssh_brute_force_lab_enabled
+}
+
+output "ssh_brute_force_lab_username" {
+  description = "Lab SSH user on traffic-test VM B when enable_ssh_brute_force_lab is true; null otherwise."
+  value       = local.ssh_brute_force_lab_enabled ? var.ssh_brute_force_lab_username : null
+}
+
+output "ssh_brute_force_lab_password" {
+  description = "Lab SSH password for VM B (generated or from tfvars). terraform output -raw ssh_brute_force_lab_password"
+  sensitive   = true
+  value       = local.ssh_brute_force_lab_enabled ? local.ssh_brute_force_lab_password_effective : null
+}
+
+output "ssh_brute_force_detection_rule_name" {
+  description = "Display name of the Sentinel SSH brute-force scheduled rule when the lab is enabled."
+  value       = local.ssh_brute_force_lab_enabled ? azurerm_sentinel_alert_rule_scheduled.ssh_brute_force[0].display_name : null
+}
+
+output "port_scan_lab_enabled" {
+  description = "True when the port-scan lab (Sentinel rule on NTANetAnalytics, nmap on VM A) is provisioned."
+  value       = local.port_scan_lab_enabled
+}
+
+output "port_scan_detection_rule_name" {
+  description = "Display name of the Sentinel port-scan scheduled rule when the lab is enabled."
+  value       = local.port_scan_lab_enabled ? azurerm_sentinel_alert_rule_scheduled.port_scan[0].display_name : null
+}

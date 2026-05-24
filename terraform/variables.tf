@@ -316,3 +316,96 @@ variable "traffic_test_vm_ssh_source_address_prefixes" {
   type        = list(string)
   default     = []
 }
+
+variable "enable_ssh_brute_force_lab" {
+  description = "When true (requires create_traffic_test_vms), enables syslog collection via AMA, a Sentinel SSH brute-force detection rule, and lab password auth on traffic-test VM B for simulation scripts."
+  type        = bool
+  default     = false
+}
+
+variable "ssh_brute_force_lab_username" {
+  description = "Linux username on traffic-test VM B used for SSH brute-force simulation (password auth enabled only when enable_ssh_brute_force_lab is true)."
+  type        = string
+  default     = "labtarget"
+}
+
+variable "ssh_brute_force_lab_password" {
+  description = "Password for ssh_brute_force_lab_username on VM B. When null and enable_ssh_brute_force_lab is true, Terraform generates one (see output ssh_brute_force_lab_password)."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "ssh_brute_force_failed_attempt_threshold" {
+  description = "Minimum failed SSH attempts per source IP per 5-minute bin to alert (embedded in ssh-brute-force.kql)."
+  type        = number
+  default     = 5
+
+  validation {
+    condition     = var.ssh_brute_force_failed_attempt_threshold >= 3 && var.ssh_brute_force_failed_attempt_threshold <= 100
+    error_message = "ssh_brute_force_failed_attempt_threshold must be between 3 and 100."
+  }
+}
+
+variable "ssh_brute_force_query_frequency" {
+  description = "How often Sentinel runs the SSH brute-force detection query."
+  type        = string
+  default     = "PT5M"
+}
+
+variable "ssh_brute_force_query_period" {
+  description = "Lookback period for the SSH brute-force detection query."
+  type        = string
+  default     = "PT1H"
+}
+
+variable "ssh_brute_force_alert_severity" {
+  description = "Severity for incidents created by the SSH brute-force detection rule."
+  type        = string
+  default     = "High"
+
+  validation {
+    condition     = contains(["Informational", "Low", "Medium", "High"], var.ssh_brute_force_alert_severity)
+    error_message = "ssh_brute_force_alert_severity must be Informational, Low, Medium, or High."
+  }
+}
+
+variable "enable_port_scan_lab" {
+  description = "When true (requires create_traffic_test_vms), provisions a Sentinel port-scan rule on NTANetAnalytics and installs nmap on traffic-test VM A for simulation scripts."
+  type        = bool
+  default     = false
+}
+
+variable "port_scan_distinct_ports_threshold" {
+  description = "Minimum distinct destination ports per src/dest pair per 5m bin to alert (embedded in port-scan.kql)."
+  type        = number
+  default     = 15
+
+  validation {
+    condition     = var.port_scan_distinct_ports_threshold >= 5 && var.port_scan_distinct_ports_threshold <= 500
+    error_message = "port_scan_distinct_ports_threshold must be between 5 and 500."
+  }
+}
+
+variable "port_scan_query_frequency" {
+  description = "How often Sentinel runs the port-scan detection query."
+  type        = string
+  default     = "PT15M"
+}
+
+variable "port_scan_query_period" {
+  description = "Lookback period for the port-scan detection query."
+  type        = string
+  default     = "PT1H"
+}
+
+variable "port_scan_alert_severity" {
+  description = "Severity for incidents created by the port-scan detection rule."
+  type        = string
+  default     = "Medium"
+
+  validation {
+    condition     = contains(["Informational", "Low", "Medium", "High"], var.port_scan_alert_severity)
+    error_message = "port_scan_alert_severity must be Informational, Low, Medium, or High."
+  }
+}

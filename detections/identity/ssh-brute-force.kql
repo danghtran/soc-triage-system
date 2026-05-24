@@ -1,0 +1,34 @@
+// SSH brute force / password spraying from Linux auth syslog (Azure Monitor Agent).
+// Tune threshold and lookback via Terraform variables ssh_brute_force_*.
+let FailedAttemptThreshold = 5;
+Syslog
+| where TimeGenerated > ago(1h)
+| where Facility in~ ("auth", "authpriv") or ProcessName =~ "sshd"
+| where SyslogMessage has_any (
+    "Failed password",
+    "Failed publickey",
+    "Invalid user",
+    "authentication failure",
+    "Disconnected from authenticating user",
+    "Connection closed by authenticating user"
+)
+| extend SourceIP = coalesce(
+    tostring(RemoteIP),
+    extract(@"from ([0-9a-fA-F\.:]+)", 1, SyslogMessage),
+    extract(@"rhost=([0-9a-fA-F\.:]+)", 1, SyslogMessage)
+)
+| extend TargetUser = extract(@"(?:for|user) ([^\s]+)", 1, SyslogMessage)
+| where isnotempty(SourceIP)
+| summarize
+    FailedAttempts = count(),
+    TargetUsers = make_set(TargetUser, 10),
+    SampleMessages = make_list(SyslogMessage, 3)
+  by Computer, SourceIP, bin(TimeGenerated, 5m)
+| where FailedAttempts >= FailedAttemptThreshold
+| project
+    TimeGenerated,
+    Computer,
+    SourceIP,
+    FailedAttempts,
+    TargetUsers,
+    SampleMessages
